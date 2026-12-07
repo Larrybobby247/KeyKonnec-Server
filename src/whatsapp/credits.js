@@ -8,21 +8,30 @@ const periodKey = (d = new Date()) => d.toISOString().slice(0, 7);
 
 async function allowanceFor(hotel) {
   const [{ plan }, s] = await Promise.all([bill.entitlements(hotel), W.settings()]);
-  if (!plan.features.includes('whatsapp')) return 0;
-  return Math.max(0, +(s.planAllowance || {})[plan.key] || 0);
+  if (!plan.features.includes('whatsapp') && !plan.features.includes('whatsapp_automation')) return 0;
+  return Math.max(0, +W.allowanceMap(s)[plan.key] || 0);
 }
 // Creates the wallet on first use and applies the monthly reset lazily: unused monthly allowance does not roll over, purchased credits do.
 async function wallet(hotel) {
   const pk = periodKey();
   let w = await W.WaWallet.findOne({ hotel });
-  if (w && w.periodKey === pk) return w;
   const grant = await allowanceFor(hotel);
+  if (w && w.periodKey === pk) {
+    // moved to a bigger plan this month: add the extra credits straight away (a smaller plan never takes credits back mid-month)
+    if (grant > w.granted) { const up = await W.WaWallet.findOneAndUpdate({ hotel, periodKey: pk, granted: { $lt: grant } }, { $inc: { allowance: grant - w.granted }, $set: { granted: grant } }, { new: true }); if (up) { await W.WaLedger.create({ hotel, kind: 'grant', credits: grant - w.granted, key: `upgrade:${hotel}:${pk}:${grant}`, note: 'Plan change: extra monthly credits' }).catch(() => {}); return up; } }
+    return w;
+  }
   if (!w) { try { w = await W.WaWallet.create({ hotel, periodKey: pk, allowance: grant, granted: grant }); await W.WaLedger.create({ hotel, kind: 'grant', credits: grant, key: `grant:${hotel}:${pk}`, note: 'Monthly allowance' }).catch(() => {}); return w; } catch (e) { if (e.code !== 11000) throw e; return W.WaWallet.findOne({ hotel }); } }
   const r = await W.WaWallet.findOneAndUpdate({ hotel, periodKey: { $ne: pk } }, { $set: { periodKey: pk, allowance: grant, granted: grant, used: 0 } }, { new: true });
   if (r) await W.WaLedger.create({ hotel, kind: 'reset', credits: grant, key: `grant:${hotel}:${pk}`, note: 'Monthly allowance reset' }).catch(() => {});
   return r || W.WaWallet.findOne({ hotel });
 }
 const available = (w) => Math.max(0, w.allowance + w.purchased - w.reserved);
+// Everything a screen needs to show "credits left" for the hotel's plan.
+exports.summary = async (hotel) => {
+  const w = await wallet(hotel);
+  return { available: available(w), monthly: w.granted, monthlyLeft: Math.max(0, w.allowance - w.reserved), purchased: w.purchased, used: w.used, period: w.periodKey };
+};
 exports.wallet = wallet; exports.available = available; exports.periodKey = periodKey;
 
 // Holds one credit for a message. Atomic: two simultaneous sends cannot both take the last credit.

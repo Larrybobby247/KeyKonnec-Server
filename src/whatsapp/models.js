@@ -42,7 +42,7 @@ exports.WaNotice = M('WaNotice', { hotel: id, reservation: id, kind: String, key
 
 exports.WaSettings = M('WaSettings', {
   key: { type: String, unique: true }, aiEnabled: { type: Boolean, default: true }, chargeManual: { type: Boolean, default: false },
-  planAllowance: { type: Mixed, default: { growth: 500, professional: 2500 } }, // monthly credits per plan key; plans not listed get 0
+  planAllowance: { type: Mixed, default: { free: 50, starter: 150, growth: 500, professional: 2500 } }, // monthly credits per plan key; a plan not listed gets the built-in default below, or 0
   packs: { type: Mixed, default: [{ key: 'p500', name: '500 messages', credits: 500, price: 3000, active: true }, { key: 'p2000', name: '2,000 messages', credits: 2000, price: 10000, active: true }, { key: 'p5000', name: '5,000 messages', credits: 5000, price: 22500, active: true }] },
   reminderHour: { type: Number, default: 8 }, templateLanguage: { type: String, default: 'en' },
 });
@@ -52,5 +52,8 @@ exports.WaEvent = M('WaEvent', { hotel: id, kind: String, detail: String, data: 
 // AI usage is counted per hotel per day, apart from message credits.
 exports.WaAiUsage = M('WaAiUsage', { hotel: id, day: String, calls: { type: Number, default: 0 }, tokens: { type: Number, default: 0 }, fallbacks: { type: Number, default: 0 }, errors: { type: Number, default: 0 }, rateLimited: { type: Number, default: 0 } }, (s) => s.index({ hotel: 1, day: 1 }, { unique: true }));
 
+// Built-in monthly credits, so a plan missing from a saved settings document (for example Free and Starter on an older install) still gets its allowance.
+exports.DEFAULT_ALLOWANCE = { free: 50, starter: 150, growth: 500, professional: 2500 };
+exports.allowanceMap = (s) => ({ ...exports.DEFAULT_ALLOWANCE, ...((s && s.planAllowance) || {}) });
 exports.settings = () => exports.WaSettings.findOneAndUpdate({ key: 'main' }, { $setOnInsert: { key: 'main' } }, { upsert: true, new: true, setDefaultsOnInsert: true });
 exports.log = (hotel, kind, detail, data) => exports.WaEvent.create({ hotel, kind, detail: String(detail || '').slice(0, 300), data }).catch(() => {});
