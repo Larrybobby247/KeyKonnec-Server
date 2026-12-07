@@ -15,7 +15,7 @@ exports.make = (account) => {
   };
   const typeView = (t) => ({ id: String(t._id), name: t.name, capacity: t.capacity, price: t.price, description: t.description, amenities: t.amenities || [], images: (t.images || []).map((i) => i.url).filter((u) => /^https:\/\//.test(u || '')), minStay: t.minStay, maxStay: t.maxStay, category: t.category, bedType: t.bedType, beds: t.beds, size: t.size });
   const tools = {
-    async bookingAllowed() { const { ent, h } = await load(); return ent.plan.features.includes('whatsapp_automation') && account.settings.booking !== false && !!h; },
+    async bookingAllowed() { const { h } = await load(); return account.settings.booking !== false && !!h; },
     async hotelInfo() {
       const { h, ent } = await load(), site = (h.website && h.website.status === 'published' && h.website.published) || {}, c = site.contact || {};
       return { id: String(h._id), name: h.name, address: c.address || h.address, phone: c.phone || h.phone, email: c.email, whatsapp: c.whatsapp, hours: c.hours, description: site.about && site.about.body, amenities: site.amenities || [], policies: { ...(h.policies && (h.policies.toObject ? h.policies.toObject() : h.policies)), cancellation: (site.policies && site.policies.cancellation) || (h.policies && h.policies.cancellation) }, currency: h.currency, online: bookings.isOnline(h, ent), holdMinutes: h.holdMinutes, slug: h.slug, siteUrl: process.env.CLIENT_URL ? `${String(process.env.CLIENT_URL).replace(/\/+$/, '')}/h/${h.slug}` : null };

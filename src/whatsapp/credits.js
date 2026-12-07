@@ -8,7 +8,6 @@ const periodKey = (d = new Date()) => d.toISOString().slice(0, 7);
 
 async function allowanceFor(hotel) {
   const [{ plan }, s] = await Promise.all([bill.entitlements(hotel), W.settings()]);
-  if (!plan.features.includes('whatsapp') && !plan.features.includes('whatsapp_automation')) return 0;
   return Math.max(0, +W.allowanceMap(s)[plan.key] || 0);
 }
 // Creates the wallet on first use and applies the monthly reset lazily: unused monthly allowance does not roll over, purchased credits do.

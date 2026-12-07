@@ -93,7 +93,7 @@ async function inbound(account, m, contact) {
 async function respond(account, convId, body) {
   const [conv, acc, ent, gs] = await Promise.all([W.WaConversation.findById(convId), W.WaAccount.findById(account._id), bill.entitlements(account.hotel), W.settings()]);
   if (!conv || !acc) return;
-  const S = acc.settings, hasPlan = ent.plan.features.includes('whatsapp_automation');
+  const S = acc.settings, hasPlan = true;
   if (conv.mode === 'human') {   // a person is handling this chat: automation stays silent, staff are nudged
     if (!conv.needsStaff) await W.WaConversation.updateOne({ _id: conv._id }, { needsStaff: true });
     return;
@@ -108,7 +108,7 @@ async function respond(account, convId, body) {
   } : null;
   const t = tools.make(acc);
   const plain = { waId: conv.waId, state: conv.state, ctx: conv.ctx || {}, reservations: (conv.reservations || []).map(String), optedOut: conv.optedOut, profileName: conv.profileName };
-  const bookingEnabled = ent.plan.features.includes('whatsapp_automation') && S.booking !== false;
+  const bookingEnabled = S.booking !== false;
   let out;
   try { out = await engine.handle({ conv: plain, msg: body, tools: t, settings: { timezone: S.timezone, greeting: S.greeting, bookingEnabled }, ai }); }
   catch (e) { console.error('whatsapp engine:', e); W.log(acc.hotel, 'webhook_error', 'engine: ' + e.message); out = { replies: [{ kind: 'text', text: "Sorry, something went wrong on our side. Please try again in a moment, or type STAFF to speak with our team." }], state: conv.state, ctx: conv.ctx, effects: [], info: {} }; }
@@ -141,7 +141,7 @@ async function ensureTemplates(account) {
 // ---------------------------------------------------------------- dashboard and admin API
 exports.mount = ({ api, auth, need, admin, audit, parse, wrap }) => {
   const staff = need('owner', 'manager', 'receptionist'), mgr = need('owner', 'manager'), owner = need('owner');
-  const gate = wrap(async (q, s, n) => ((f) => f.includes('whatsapp') || f.includes('whatsapp_automation'))((await bill.entitlements(q.hotelId)).plan.features) ? n() : s.status(402).json({ error: 'WhatsApp is not included in your plan. Upgrade to use it.' }));
+  const gate = (q, s, n) => n();   // WhatsApp is part of every plan; only message credits differ between plans
   const account = (q) => W.WaAccount.findOne({ hotel: q.hotelId });
   const safe = (a) => a && { status: a.status, displayPhone: a.displayPhone, verifiedName: a.verifiedName, qualityRating: a.qualityRating, mode: a.mode, connectedAt: a.connectedAt, lastError: a.lastError, lastWebhookAt: a.lastWebhookAt, settings: a.settings, templates: a.templates };
   notify.init();
@@ -149,7 +149,7 @@ exports.mount = ({ api, auth, need, admin, audit, parse, wrap }) => {
   api.get('/whatsapp/status', auth, staff, gate, wrap(async (q, s) => {
     const [a, ent, gs, w, sent, ai] = await Promise.all([account(q), bill.entitlements(q.hotelId), W.settings(), credits.wallet(q.hotelId), W.WaMessage.aggregate([{ $match: { hotel: new (require('mongoose').Types.ObjectId)(q.hotelId), direction: 'out', createdAt: { $gte: new Date(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1) } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]), W.WaAiUsage.aggregate([{ $match: { hotel: new (require('mongoose').Types.ObjectId)(q.hotelId), day: { $gte: day().slice(0, 7) } } }, { $group: { _id: null, calls: { $sum: '$calls' }, tokens: { $sum: '$tokens' }, fallbacks: { $sum: '$fallbacks' } } }])]);
     const g = groq.status();
-    s.json({ account: safe(a), automationIncluded: ent.plan.features.includes('whatsapp_automation'), wallet: { available: credits.available(w), monthly: w.granted, allowance: w.allowance, granted: w.granted, purchased: w.purchased, reserved: w.reserved, used: w.used, period: w.periodKey }, packs: (gs.packs || []).filter((p) => p.active), messages: Object.fromEntries(sent.map((x) => [x._id, x.n])),
+    s.json({ account: safe(a), automationIncluded: true, wallet: { available: credits.available(w), monthly: w.granted, allowance: w.allowance, granted: w.granted, purchased: w.purchased, reserved: w.reserved, used: w.used, period: w.periodKey }, packs: (gs.packs || []).filter((p) => p.active), messages: Object.fromEntries(sent.map((x) => [x._id, x.n])),
       ai: { platformEnabled: gs.aiEnabled && g.configured, hotelEnabled: !a || a.settings.ai !== false, state: !gs.aiEnabled || !g.configured ? 'off' : g.state === 'closed' ? 'ready' : 'fallback', usage: ai[0] || { calls: 0, tokens: 0, fallbacks: 0 } },
       signup: { appId: process.env.META_APP_ID || null, configId: process.env.META_EMBEDDED_CONFIG_ID || null, graphVersion: process.env.WA_GRAPH_VERSION || 'v21.0', manual: process.env.WA_ALLOW_MANUAL_CONNECT === 'true' }, webhookUrl: process.env.API_URL ? `${String(process.env.API_URL).replace(/\/+$/, '')}/api/whatsapp/webhook` : null });
   }));
@@ -260,7 +260,7 @@ exports.mount = ({ api, auth, need, admin, audit, parse, wrap }) => {
 
   // ---- message credits
   // small read for the Subscription screen: credits left on the current plan
-  api.get('/whatsapp/credits/summary', auth, mgr, wrap(async (q, s) => { const ent = await bill.entitlements(q.hotelId); s.json(ent.plan.features.includes('whatsapp') || ent.plan.features.includes('whatsapp_automation') ? { included: true, ...(await credits.summary(q.hotelId)) } : { included: false }); }));
+  api.get('/whatsapp/credits/summary', auth, mgr, wrap(async (q, s) => { s.json({ included: true, ...(await credits.summary(q.hotelId)) }); }));
   api.get('/whatsapp/credits/ledger', auth, mgr, gate, wrap(async (q, s) => s.json(await W.WaLedger.find({ hotel: q.hotelId, kind: { $in: ['grant', 'reset', 'purchase'] } }).sort({ createdAt: -1 }).limit(40).lean())));
   api.post('/whatsapp/credits/checkout', auth, owner, gate, rate({ windowMs: 36e5, limit: 20 }), wrap(async (q, s) => {
     const gs = await W.settings(), pack = (gs.packs || []).find((p) => p.key === String(q.body.pack) && p.active);
