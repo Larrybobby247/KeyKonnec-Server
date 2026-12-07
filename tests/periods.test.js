@@ -1,0 +1,5 @@
+const {test}=require('node:test'),assert=require('node:assert'),p=require('../src/periods');
+test('yearly is 12 months less 5%',()=>{assert.equal(p.yearlyPrice({price:7500}),85500);assert.equal(p.yearlyPrice({price:20000}),228000);assert.equal(p.yearlyPrice({price:45000}),513000)});
+test('free plans and plans already priced yearly have no yearly option',()=>{assert.equal(p.yearlyPrice({price:0}),null);assert.equal(p.yearlyPrice({price:90000,interval:'yearly'}),null);assert.equal(p.priceFor({price:90000,interval:'yearly'},'yearly'),90000)});
+test('the charged amount follows the chosen period, and anything unknown means monthly',()=>{assert.equal(p.priceFor({price:7500},'yearly'),85500);assert.equal(p.priceFor({price:7500},'monthly'),7500);assert.equal(p.priceFor({price:7500},'weekly'),7500);assert.equal(p.normalize({price:7500},undefined),'monthly')});
+test('a quarterly plan is yearly-priced from its monthly equivalent',()=>{assert.equal(p.yearlyPrice({price:30000,interval:'quarterly'}),114000)});
