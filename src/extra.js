@@ -37,7 +37,7 @@ exports.mount=({api,auth,need,admin,audit,parse,wrap})=>{
  const mb=q=>q.user.memberships[0].branches.map(String),can=(q,b)=>mb(q).includes(String(b)),feat=async(q,f)=>(await bill.entitlements(q.hotelId)).plan.features.includes(f);
  const deny=(s,f)=>s.status(402).json({error:`This is not included in your plan (${f}). Upgrade to use it.`});
  // ---- public
- api.get('/plans',wrap(async(q,s)=>{s.set('Cache-Control','public, max-age=300, stale-while-revalidate=600');s.json(await D.Plan.find({active:true}).select('-_id -__v').sort({price:1}).lean())}));
+ api.get('/plans',wrap(async(q,s)=>{s.set('Cache-Control','public, max-age=300, stale-while-revalidate=600');{const [pl,gs]=await Promise.all([D.Plan.find({active:true}).select('-_id -__v').sort({price:1}).lean(),require('./whatsapp/models').settings()]),al=require('./whatsapp/models').allowanceMap(gs);s.json(pl.map(p=>({...p,whatsappCredits:p.features.includes('whatsapp_automation')||p.features.includes('whatsapp')?Math.max(0,+al[p.key]||0):0})))}}));
  api.post('/contact',rate({windowMs:36e5,limit:5}),wrap(async(q,s)=>{const b=parse(z.object({name:z.string().min(2),email:z.string().email(),message:z.string().min(10).max(2000)}),q.body);
   const st=await mail.send(process.env.CONTACT_TO,'keykonnec enquiry from '+b.name,mail.tpl('New enquiry',[`${b.name} <${b.email}>`,b.message]));
   st==='sent'?s.json({ok:true}):s.status(502).json({error:'Your message could not be sent. Please email us directly.'})}));
