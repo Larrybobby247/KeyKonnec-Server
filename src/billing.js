@@ -15,8 +15,10 @@ exports.validSignature=(raw,sig)=>!!sig&&crypto.createHmac('sha512',process.env.
 // Plan limits and features always come from the stored subscription.
 // Plan and subscription are read on almost every request, so keep them for 5 seconds. Plan changes call invalidate(); the backend stays authoritative.
 const EMEMO=new Map();exports.invalidate=h=>h?EMEMO.delete(String(h)):EMEMO.clear();
+// A hotel without a subscription record (or a plan that no longer exists) is treated as Free, never as a crash.
+const freePlan=()=>{const p=require('./plans').PLANS.find(x=>x[0]==='free')||['free','Free',0,.05,5,1,1,10,[]];return{key:p[0],name:p[1],price:p[2],commissionRate:p[3],rooms:p[4],branches:p[5],staff:p[6],monthlyBookings:p[7],features:p[8],trialDays:0}};
 exports.entitlements=async hotel=>{const k=String(hotel),c=EMEMO.get(k);if(c&&Date.now()-c.t<5000)return c.v;
- const s=await Subscription.findOne({hotel}).lean(),key=s.status==='trialing'&&s.trialEnd<new Date()?'free':s.plan,v={sub:s,plan:await Plan.findOne({key}).lean()};EMEMO.set(k,{t:Date.now(),v});if(EMEMO.size>2000)EMEMO.clear();return v};
+ const s=(await Subscription.findOne({hotel}).lean())||null,key=s&&s.status==='trialing'&&s.trialEnd<new Date()?'free':(s&&s.plan)||'free',v={sub:s,plan:(await Plan.findOne({key}).lean())||freePlan()};EMEMO.set(k,{t:Date.now(),v});if(EMEMO.size>2000)EMEMO.clear();return v};
 // Does what Paystack says was paid match what we asked for? Paystack's `amount` is what the customer was charged: when the Paystack account
 // passes its fees on to the customer, that figure includes the fee, so the amount we originally asked for (`requested_amount`) is checked too.
 exports.amountMatches=(d,expected)=>{const want=Math.round(expected*100),amount=Number(d.amount),asked=d.requested_amount==null?NaN:Number(d.requested_amount),fees=Number(d.fees)||0;
