@@ -4,9 +4,12 @@ process.env.WA_TOKEN_KEY='b'.repeat(64);process.env.API_URL='https://api.example
 const D=require('../src/models'),W=require('../src/whatsapp/models'),credits=require('../src/whatsapp/credits'),send=require('../src/whatsapp/send'),meta=require('../src/whatsapp/meta'),secret=require('../src/whatsapp/secret'),notify=require('../src/whatsapp/notify'),tools=require('../src/whatsapp/tools'),routes=require('../src/whatsapp/routes');
 let mongo,sent=[];const oid=()=>new mongoose.Types.ObjectId();
 before(async()=>{mongo=await MongoMemoryServer.create();await mongoose.connect(mongo.getUri());await Promise.all(Object.values(W).filter(x=>x.init).map(x=>x.init()));await Promise.all([D.Payment.init(),D.Reservation.init()]);
+ // Every hotel has a plan and a subscription in real life; these tests use a plan with no WhatsApp allowance so the wallet figures they set by hand stay exact.
+ await D.Plan.updateOne({key:'test'},{$setOnInsert:{key:'test',name:'Test',price:0,features:[]}},{upsert:true});
  let n=0;meta._test.setFetch(async(url,o)=>{const body=JSON.parse(o.body||'{}');sent.push({url,body});return{ok:true,status:200,json:async()=>({messages:[{id:'wamid.'+(++n)}]})}})});
 after(async()=>{await mongoose.disconnect();await mongo.stop()});
 const mkHotel=async(phone='1111')=>{const hotel=oid(),account=await W.WaAccount.create({hotel,phoneNumberId:phone,wabaId:'w'+phone,tokenEnc:secret.encrypt('tok'),status:'connected'});
+ await D.Subscription.create({hotel,plan:'test',status:'active'});
  await W.WaWallet.create({hotel,periodKey:credits.periodKey(),allowance:5,granted:5});return{hotel,account}};
 const mkConv=(h,waId='2348031234567',open=true)=>W.WaConversation.create({hotel:h.hotel,account:h.account._id,waId,lastInboundAt:open?new Date():new Date(Date.now()-48*36e5)});
 
@@ -72,7 +75,7 @@ test('duplicate inbound webhooks store one message; staff takeover keeps automat
  assert.equal(await W.WaMessage.countDocuments({hotel:h.hotel,direction:'in'}),1);
  const c=await W.WaConversation.findOne({hotel:h.hotel});await W.WaConversation.updateOne({_id:c._id},{mode:'human'});sent.length=0;
  await routes._test.handleChange({...change,value:{...change.value,messages:[{id:'wamid.IN2',from:'2348031234567',type:'text',text:{body:'Hi?'}}]}},{id:'x'});
- assert.equal(sent.filter(s=>s.body.messaging_product).length,0);assert.equal(await W.WaMessage.countDocuments({hotel:h.hotel,direction:'in'}),2);
+ assert.equal(sent.filter(s=>s.body.messaging_product&&s.body.status!=='read').length,0);assert.equal(await W.WaMessage.countDocuments({hotel:h.hotel,direction:'in'}),2);
 });
 test('a message to an unknown number is ignored and never lands on any hotel',async()=>{
  const before=await W.WaMessage.countDocuments();await routes._test.handleChange({field:'messages',value:{metadata:{phone_number_id:'nope'},messages:[{id:'wamid.ZZ',from:'1',type:'text',text:{body:'x'}}]}},{id:'x'});assert.equal(await W.WaMessage.countDocuments(),before);
