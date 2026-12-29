@@ -131,6 +131,16 @@ exports.mount=({api,auth,need,admin,audit,parse,wrap})=>{
   s.json(await D.GuestNote.findOneAndUpdate({hotel:q.hotelId,email:b.email.toLowerCase()},{$set:b},{upsert:true,new:true}))}));
  api.get('/guests/export.csv',auth,mgr,gate('reports_plus'),wrap(async(q,s)=>{const c=v=>'"'+String(v??'').replace(/"/g,'""')+'"',rows=await D.Reservation.aggregate([{$match:{hotel:OID(q.hotelId),'guest.email':{$nin:[null,'']}}},{$group:{_id:'$guest.email',name:{$last:'$guest.name'},phone:{$last:'$guest.phone'},stays:{$sum:1},spent:{$sum:'$paid'}}},{$limit:5000}]);
   await audit(q,'guests.export','Hotel',q.hotelId);s.type('text/csv').send(['email,name,phone,stays,spent'].concat(rows.map(r=>[r._id,r.name,r.phone,r.stays,r.spent].map(c).join(','))).join('\n'))}));
+ // ===== Excel reports (sales and guests): included in every plan except Free =====
+ const xl=require('./excel'),excelGate=gate('excel_reports');
+ const excelRange=q=>{const to=q.query.to?new Date(q.query.to):new Date();if(isNaN(to))throw bad('Invalid end date');to.setUTCHours(23,59,59,999);const from=q.query.from?new Date(q.query.from):new Date(+to-30*864e5);if(isNaN(from))throw bad('Invalid start date');from.setUTCHours(0,0,0,0);if(from>to)throw bad('Start date is after the end date');return{from,to}};
+ const sendXlsx=(s,buf,file)=>{s.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');s.setHeader('Content-Disposition',`attachment; filename="${file}"`);s.setHeader('Content-Length',buf.length);s.send(Buffer.from(buf))};
+ api.get('/reports/sales.xlsx',auth,fin,excelGate,wrap(async(q,s)=>{const {from,to}=excelRange(q),h=await D.Hotel.findById(q.hotelId).select('name slug').lean();if(!h)return s.sendStatus(404);
+  const buf=await xl.sales({hotel:q.hotelId,name:h.name,branches:mb(q),branch:q.query.branch,from,to});await audit(q,'reports.sales.xlsx','Hotel',q.hotelId,{from:day(from),to:day(to)});
+  sendXlsx(s,buf,`${String(h.slug||'hotel').replace(/[^a-z0-9-]+/gi,'-')}-sales-${day(from)}-to-${day(to)}.xlsx`)}));
+ api.get('/reports/guests.xlsx',auth,fin,excelGate,wrap(async(q,s)=>{const {from,to}=excelRange(q),h=await D.Hotel.findById(q.hotelId).select('name slug').lean();if(!h)return s.sendStatus(404);
+  const buf=await xl.guests({hotel:q.hotelId,name:h.name,branches:mb(q),branch:q.query.branch,from,to});await audit(q,'reports.guests.xlsx','Hotel',q.hotelId,{from:day(from),to:day(to)});
+  sendXlsx(s,buf,`${String(h.slug||'hotel').replace(/[^a-z0-9-]+/gi,'-')}-guests-${day(from)}-to-${day(to)}.xlsx`)}));
  // ================= enquiries and booking recovery =================
  const enq=wrap(async(q,s,n)=>{const P=await F(q);P.includes('whatsapp')||P.includes('recovery')?n():deny(s,'enquiry tracking')});
  api.get('/enquiries',auth,enq,wrap(async(q,s)=>s.json(await D.Enquiry.find({hotel:q.hotelId,...(q.query.status?{status:String(q.query.status)}:{})}).sort({createdAt:-1}).limit(100).populate('roomType','name').lean())));
