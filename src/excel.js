@@ -2,7 +2,7 @@
 // The workbook is built here with Node's own zlib, so the server needs no extra package for Excel files.
 const zlib=require('zlib'),D=require('./models');
 const day=x=>x?new Date(x).toISOString().slice(0,10):'',MONEY='#,##0.00';
-const howPaid=p=>p.source==='platform'?'Online (Paystack)':({cash:'Manual: cash',bank_transfer:'Manual: bank transfer',other:'Manual: other'}[p.method]||'Manual: '+(p.method||'other'));
+const howPaid=p=>p.source==='platform'?'Online (Paystack)':({cash:'Manual: cash',bank_transfer:'Manual: bank transfer',card:'Manual: card',online:'Manual: online payment',other:'Manual: other'}[p.method]||'Manual: '+(p.method||'other'));
 const SRC={online:'Website',phone:'Phone',walk_in:'Walk-in',whatsapp:'WhatsApp',email:'Email'};
 const branchScope=(branches,branch)=>branch&&branches.map(String).includes(String(branch))?[String(branch)]:branches;
 // ---------- minimal .xlsx writer: inline strings, a few styles, frozen header row ----------
